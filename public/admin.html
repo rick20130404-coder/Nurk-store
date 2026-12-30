@@ -1,0 +1,182 @@
+<!doctype html>
+<html lang="pt-BR"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#080812"><title>Painel do dono — NURK STORE</title>
+<meta name="robots" content="noindex,nofollow"><link rel="stylesheet" href="/styles.css"></head>
+<body>
+<header class="top"><div class="wrap nav">
+<a class="logo" href="/"><span class="mark">N</span><span>NURK<small>PAINEL DO DONO</small></span></a>
+<nav><a class="pill" href="/">Ver loja</a> <button class="cartbtn" id="logout" hidden>Sair</button></nav>
+</div></header>
+
+<main class="wrap">
+<section id="setupBox" class="login box-card" hidden>
+<h2>👑 Criar senha do dono</h2><p class="sub">Primeira vez aqui? Use o código de instalação que você colocou no servidor (SETUP_CODE) e crie sua senha. Ela não é enviada para ninguém.</p>
+<label>Código de instalação<input class="field" id="setupCode" autocomplete="off" placeholder="Código que você inventou no servidor"></label>
+<label>Nova senha do painel (mín. 10 caracteres)<input class="field" id="setupPassword" type="password" autocomplete="new-password"></label>
+<button class="btn primary full" id="doSetup">Criar minha senha</button>
+<p class="muted" id="setupMsg"></p>
+</section>
+
+<section id="loginBox" class="login box-card">
+<h2>🔐 Login do dono</h2><p class="sub">Só você entra aqui. A senha é conferida no servidor.</p>
+<label>Usuário<input class="field" id="user" autocomplete="username" value="dono"></label>
+<label>Senha<input class="field" id="password" type="password" autocomplete="current-password" placeholder="Sua senha do painel"></label>
+<button class="btn primary full" id="login">Entrar no painel</button>
+<p class="muted" id="loginMsg"></p>
+</section>
+
+<section id="panel" hidden>
+<h2>Painel do dono 👑</h2><p class="sub">Produtos, pedidos e vendas da NURK STORE.</p>
+<div class="stats">
+<div class="stat"><span>Total de vendas confirmadas</span><b id="stTotal">R$ 0,00</b></div>
+<div class="stat"><span>Pedidos pagos</span><b id="stPaid">0</b></div>
+<div class="stat"><span>Aguardando pagamento</span><b id="stWaiting">0</b></div>
+<div class="stat"><span>Produtos</span><b id="stProducts">0</b></div>
+</div>
+
+<div class="admin-grid">
+<div class="box-card">
+<h2 id="formTitle" style="font-size:22px">➕ Novo produto</h2>
+<input type="hidden" id="pId">
+<label>Nome<input class="field" id="pName" placeholder="Ex.: Edição de vídeo curto"></label>
+<label>Categoria<input class="field" id="pCategory" placeholder="Edição, Design, Afiliados..."></label>
+<label>Preço (R$)<input class="field" id="pPrice" type="number" min="0" step="0.01" placeholder="15.00"></label>
+<label>Status<select class="field" id="pStatus"><option value="available">Disponível</option><option value="soon">Em breve</option><option value="out">Esgotado</option></select></label>
+<label>Emoji do produto<input class="field" id="pIcon" maxlength="4" placeholder="🎬"></label>
+<label>Detalhe curto<input class="field" id="pMeta" placeholder="Ex.: Até 60s • entrega em 2 dias"></label>
+<label>Descrição<textarea class="field" id="pDescription" rows="3"></textarea></label>
+<label>Fotos (até 4, JPG/PNG/WebP)<input class="field" id="pImages" type="file" accept="image/jpeg,image/png,image/webp" multiple></label>
+<div class="thumbs" id="thumbs"></div><br>
+<button class="btn primary full" id="saveProduct">Salvar produto</button>
+<button class="btn ghost full" id="cancelEdit" hidden style="margin-top:8px">Cancelar edição</button>
+<p class="muted">Nunca coloque senha de conta em produto, foto ou descrição.</p>
+</div>
+
+<div>
+<div class="box-card"><h2 style="font-size:22px">💠 Meu Pix de recebimento</h2>
+<p class="muted">Esta chave aparece para o cliente depois do pedido. Use conta de um responsável maior de idade.</p>
+<label>Chave Pix<input class="field" id="pixKey" placeholder="E-mail, telefone, CPF/CNPJ ou chave aleatória"></label>
+<label>Nome do recebedor<input class="field" id="pixName" placeholder="Nome que aparece quando pagam"></label>
+<button class="btn primary" id="saveSettings">Salvar Pix</button></div>
+<div class="box-card"><h2 style="font-size:22px">🛍️ Meus produtos</h2><div id="productList"></div></div>
+<div class="box-card"><h2 style="font-size:22px">🧾 Pedidos</h2>
+<p class="muted">Confira o Pix na sua conta antes de mudar para “Pagamento verificado”. Só pedidos verificados/entregues entram no total de vendas.</p>
+<div id="orderList"></div></div>
+</div>
+</div>
+</section>
+</main>
+<div class="toast" id="toast"></div>
+<script>
+const $=s=>document.querySelector(s), money=v=>Number(v).toLocaleString("pt-BR",{style:"currency",currency:"BRL"});
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const PLABEL={available:"Disponível",soon:"Em breve",out:"Esgotado"};
+const OLABEL={aguardando_pagamento:"⏳ Aguardando pagamento",pagamento_verificado:"✅ Pagamento verificado",entregue:"📦 Entregue",cancelado:"❌ Cancelado"};
+let csrf="",products=[],orders=[],currentImages=[];
+function toast(m){const t=$("#toast");t.textContent=m;t.classList.add("show");setTimeout(()=>t.classList.remove("show"),3000)}
+async function api(path,opts={}){
+  const r=await fetch(path,{...opts,headers:{"Content-Type":"application/json","x-csrf-token":csrf,...(opts.headers||{})}});
+  const data=await r.json().catch(()=>({}));
+  if(!r.ok)throw new Error(data.error||"Erro inesperado");
+  return data;
+}
+async function checkLogin(){
+  try{const me=await api("/api/admin/me");csrf=me.csrf;showPanel();return}catch{}
+  $("#panel").hidden=true;$("#logout").hidden=true;
+  try{const st=await api("/api/admin/status");
+    $("#setupBox").hidden=!st.setupNeeded;$("#loginBox").hidden=st.setupNeeded;
+    if(st.setupNeeded&&!st.setupReady)$("#setupMsg").textContent="Falta colocar a variável SETUP_CODE no servidor. Veja o guia de instalação.";
+  }catch{$("#loginBox").hidden=false}
+}
+async function showPanel(){
+  $("#loginBox").hidden=true;$("#panel").hidden=false;$("#logout").hidden=false;
+  const d=await api("/api/admin/dashboard");products=d.products;orders=d.orders;$("#pixKey").value=d.settings.pixKey||"";$("#pixName").value=d.settings.pixName||"";render(d.stats);
+}
+function render(stats){
+  $("#stTotal").textContent=money(stats.totalVendas);$("#stPaid").textContent=stats.pedidosPagos;
+  $("#stWaiting").textContent=stats.aguardando;$("#stProducts").textContent=stats.produtos;
+  $("#productList").innerHTML=products.length?products.map(p=>`<div class="list-row">
+    <div class="row"><b>${esc(p.icon)} ${esc(p.name)}</b><span class="tag">${PLABEL[p.status]}</span></div>
+    <div class="muted">${esc(p.category)} • ${p.price?money(p.price):"A definir"} • ${esc(p.meta)}</div>
+    ${p.images&&p.images.length?`<div class="thumbs" style="margin-top:8px">${p.images.map(i=>`<img src="${i}" alt="">`).join("")}</div>`:""}
+    <div class="row" style="margin-top:10px"><button class="btn ghost small" data-edit="${p.id}">✏️ Editar</button>
+    <button class="btn danger small" data-del="${p.id}">Excluir</button></div></div>`).join("")
+    :'<p class="empty">Nenhum produto ainda.</p>';
+  $("#orderList").innerHTML=orders.length?orders.map(o=>`<div class="list-row">
+    <div class="row"><b>${esc(o.code)}</b><b>${money(o.total)}</b></div>
+    <div class="muted">${new Date(o.createdAt).toLocaleString("pt-BR")}<br>
+    Cliente: ${esc(o.customerName)} • Contato: ${esc(o.contact)}${o.note?`<br>Obs.: ${esc(o.note)}`:""}<br>
+    ${o.items.map(i=>`${i.qty}x ${esc(i.name)}`).join("<br>")}</div>
+    <label>Status do pedido<select class="field" data-order="${o.id}" style="margin-bottom:0">
+    ${Object.entries(OLABEL).map(([v,l])=>`<option value="${v}" ${o.status===v?"selected":""}>${l}</option>`).join("")}
+    </select></label></div>`).join("")
+    :'<p class="empty">Nenhum pedido ainda.</p>';
+  document.querySelectorAll("[data-edit]").forEach(b=>b.onclick=()=>editProduct(b.dataset.edit));
+  document.querySelectorAll("[data-del]").forEach(b=>b.onclick=()=>deleteProduct(b.dataset.del));
+  document.querySelectorAll("[data-order]").forEach(s=>s.onchange=()=>updateOrder(s.dataset.order,s.value));
+}
+function resetForm(){
+  ["pId","pName","pCategory","pPrice","pIcon","pMeta","pDescription"].forEach(id=>$("#"+id).value="");
+  $("#pStatus").value="available";$("#pImages").value="";currentImages=[];$("#thumbs").innerHTML="";
+  $("#formTitle").textContent="➕ Novo produto";$("#cancelEdit").hidden=true;
+}
+function editProduct(id){
+  const p=products.find(x=>x.id===id);if(!p)return;
+  $("#pId").value=p.id;$("#pName").value=p.name;$("#pCategory").value=p.category;$("#pPrice").value=p.price;
+  $("#pStatus").value=p.status;$("#pIcon").value=p.icon;$("#pMeta").value=p.meta;$("#pDescription").value=p.description;
+  currentImages=p.images||[];$("#thumbs").innerHTML=currentImages.map(i=>`<img src="${i}" alt="">`).join("");
+  $("#formTitle").textContent="✏️ Editar produto";$("#cancelEdit").hidden=false;
+  window.scrollTo({top:0,behavior:"smooth"});
+}
+async function deleteProduct(id){
+  const p=products.find(x=>x.id===id);
+  if(!confirm(`Excluir "${p.name}" da loja?`))return;
+  try{await api("/api/admin/products/"+id,{method:"DELETE"});toast("Produto excluído");showPanel()}
+  catch(e){toast(e.message)}
+}
+async function updateOrder(id,status){
+  try{const d=await api("/api/admin/orders/"+id,{method:"PATCH",body:JSON.stringify({status})});
+    const o=orders.find(x=>x.id===id);if(o)o.status=status;render(d.stats);toast("Pedido atualizado ✅")}
+  catch(e){toast(e.message);showPanel()}
+}
+$("#pImages").onchange=async e=>{
+  const files=[...e.target.files].slice(0,4);currentImages=[];
+  for(const f of files){
+    if(f.size>1_500_000){toast("Uma foto passou de 1,5 MB e foi ignorada");continue}
+    currentImages.push(await new Promise(res=>{const r=new FileReader();r.onload=()=>res(r.result);r.readAsDataURL(f)}));
+  }
+  $("#thumbs").innerHTML=currentImages.map(i=>`<img src="${i}" alt="">`).join("");
+};
+$("#saveProduct").onclick=async()=>{
+  const id=$("#pId").value;
+  const body={name:$("#pName").value,category:$("#pCategory").value,price:Number($("#pPrice").value||0),
+    status:$("#pStatus").value,icon:$("#pIcon").value,meta:$("#pMeta").value,
+    description:$("#pDescription").value,images:currentImages};
+  try{await api(id?"/api/admin/products/"+id:"/api/admin/products",
+    {method:id?"PUT":"POST",body:JSON.stringify(body)});
+    toast(id?"Produto atualizado ✅":"Produto criado ✅");resetForm();showPanel()}
+  catch(e){toast(e.message)}
+};
+$("#cancelEdit").onclick=resetForm;
+$("#login").onclick=async()=>{
+  try{const d=await api("/api/admin/login",{method:"POST",
+    body:JSON.stringify({user:$("#user").value,password:$("#password").value})});
+    csrf=d.csrf;$("#password").value="";showPanel()}
+  catch(e){$("#loginMsg").textContent=e.message}
+};
+$("#password").addEventListener("keydown",e=>{if(e.key==="Enter")$("#login").click()});
+$("#doSetup").onclick=async()=>{
+  try{await api("/api/admin/setup",{method:"POST",body:JSON.stringify(
+    {setupCode:$("#setupCode").value,password:$("#setupPassword").value})});
+    $("#setupPassword").value="";toast("Senha criada ✅ Agora faça login");checkLogin()}
+  catch(e){$("#setupMsg").textContent=e.message}
+};
+$("#saveSettings").onclick=async()=>{
+  try{await api("/api/admin/settings",{method:"PATCH",body:JSON.stringify(
+    {pixKey:$("#pixKey").value,pixName:$("#pixName").value})});toast("Pix salvo ✅")}
+  catch(e){toast(e.message)}
+};
+$("#logout").onclick=async()=>{try{await api("/api/admin/logout",{method:"POST",body:"{}"})}catch{} csrf="";checkLogin()};
+checkLogin();
+</script></body></html>
